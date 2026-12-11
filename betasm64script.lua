@@ -5,7 +5,7 @@ local humanoid = character:WaitForChild("Humanoid")
 
 if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
 	game:GetService("StarterGui"):SetCore("SendNotification", {
-	Title = "SUPER PLATFORMER 64: ERROR!!",
+	Title = "SUPER PLATFORMER 64 BETA: ERROR!!",
 	Text = "Use R15 to make the magic work!", 
 	})
 end
@@ -69,8 +69,13 @@ elseif getgenv().CameraMode == "Accurate" then
 	local player = Players.LocalPlayer
 	local camera = workspace.CurrentCamera
 
-	local character, root
-	local cameraOffset = Vector3.new(0, 2, 0)
+	local character, root, humanoid
+	local cameraOffset = Vector3.new(0, 1.5, 0)
+
+	local trackedY = nil
+	local jumpDeadzone = 6
+	local groundLerpSpeed = 6 
+	local airTiltStrength = 1.6
 
 	-- === SETTINGS ===
 	local distance = 15
@@ -127,8 +132,9 @@ elseif getgenv().CameraMode == "Accurate" then
 	local function onCharacterAdded(char)
 		character = char
 		root = char:WaitForChild("HumanoidRootPart")
+		humanoid = char:WaitForChild("Humanoid")
+		trackedY = root.Position.Y
 
-		-- Ignore player for camera collision
 		rayParams.FilterDescendantsInstances = { character }
 	end
 
@@ -205,18 +211,14 @@ elseif getgenv().CameraMode == "Accurate" then
 
 	-- === MAIN LOOP ===
 	RunService.RenderStepped:Connect(function(dt)
-		if not (character and root) then return end
+		if not (character and root and humanoid) then return end
 
 		camera.CameraType = Enum.CameraType.Scriptable
-
-		-- Mouse rotate
 		if isRotating then
 			local delta = UserInputService:GetMouseDelta()
 			yaw += delta.X * sensitivityMouse
 			pitch = clamp(pitch - delta.Y * sensitivityMouse, minPitch, maxPitch)
 		end
-
-		-- Controller look
 		for _, inputObj in ipairs(UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)) do
 			if inputObj.KeyCode == Enum.KeyCode.Thumbstick2 then
 				local pos = inputObj.Position
@@ -227,7 +229,30 @@ elseif getgenv().CameraMode == "Accurate" then
 			end
 		end
 
-		local focus = root.Position + cameraOffset
+		local currentY = root.Position.Y
+		if trackedY == nil then
+			trackedY = currentY
+		end
+
+		local isGrounded = humanoid.FloorMaterial ~= Enum.Material.Air
+		local heightDiff = currentY - trackedY
+		local dynamicLookOffsetY = 0
+
+		if isGrounded then
+			trackedY = trackedY + (currentY - trackedY) * clamp(dt * groundLerpSpeed, 0, 1)
+		else
+			if heightDiff > jumpDeadzone then
+				local excess = heightDiff - jumpDeadzone
+				trackedY += excess * clamp(dt * 3, 0, 1)
+				dynamicLookOffsetY = excess * airTiltStrength
+			elseif heightDiff < -2 then
+				trackedY = trackedY + (currentY - trackedY) * clamp(dt * groundLerpSpeed, 0, 1)
+			end
+		end
+
+		local anchorPos = Vector3.new(root.Position.X, trackedY, root.Position.Z) + cameraOffset
+		local lookTarget = anchorPos + Vector3.new(0, dynamicLookOffsetY, 0)
+
 		local yawRad = math.rad(yaw)
 		local pitchRad = math.rad(pitch)
 
@@ -237,18 +262,16 @@ elseif getgenv().CameraMode == "Accurate" then
 			math.sin(yawRad) * math.cos(pitchRad)
 		) * -distance
 
-		local desiredPos = focus + offset
-		local direction = desiredPos - focus
-
-		-- Camera collision raycast
-		local result = workspace:Raycast(focus, direction, rayParams)
+		local desiredPos = anchorPos + offset
+		local direction = desiredPos - anchorPos
+		local result = workspace:Raycast(anchorPos, direction, rayParams)
 		local finalPos = desiredPos
 
 		if result then
 			finalPos = result.Position - direction.Unit * CAMERA_PADDING
 		end
 
-		local targetCFrame = CFrame.new(finalPos, focus)
+		local targetCFrame = CFrame.new(finalPos, lookTarget)
 		camera.CFrame = camera.CFrame:Lerp(targetCFrame, clamp(dt * smoothSpeed, 0, 1))
 	end)
 else
@@ -256,6 +279,6 @@ else
 end
 
 game:GetService("StarterGui"):SetCore("SendNotification", {
-	Title = "SUPER PLATFORMER 64 LOADED",
+	Title = "SUPER PLATFORMER 64: BETA LOADED",
 	Text = "Credits to GildedCore127/AbsoluteManiac. no CurrentAngle used", 
 })
