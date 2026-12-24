@@ -9,7 +9,8 @@ pcall(function()
         Duration = 10
     })
 end)
-
+local gs = function(s) return game:GetService(s) end
+local runs = gs("RunService")
 local currentTrack = nil
 local currentAnimData = nil
 
